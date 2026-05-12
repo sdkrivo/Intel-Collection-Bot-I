@@ -1,0 +1,41 @@
+# INTEL — Configuration File
+# Copy this file to config.yaml and fill in your values.
+# config.yaml is NEVER committed to version control.
+
+# ── API Keys ──────────────────────────────────────────────────────────────────
+anthropic_api_key: ""          # Required. Get from console.anthropic.com
+telegram_api_id: ""            # Required for Telegram collection. From my.telegram.org
+telegram_api_hash: ""          # Required for Telegram collection. From my.telegram.org
+
+# ── Model Settings ────────────────────────────────────────────────────────────
+llm_model: "claude-haiku-4-5-20251001"   # Default model; overridden by bluf_model/report_model below
+embedding_model: "all-MiniLM-L6-v2"      # Local, no API cost. Downloaded on first use.
+spacy_model: "en_core_web_sm"            # Local, no API cost. Run: python -m spacy download en_core_web_sm
+
+# ── Cost Control ──────────────────────────────────────────────────────────────
+max_tokens_per_run: 50000      # Hard cap per run. Run aborts analysis if exceeded.
+max_articles_to_analyse: 30    # Articles passed to LLM after filtering
+bluf_model: "claude-haiku-4-5-20251001"   # Fast/cheap; used for BLUFs
+report_model: "claude-sonnet-4-6"         # Powerful; used for deep reports only
+
+# ── Collection Settings ───────────────────────────────────────────────────────
+max_articles_per_source: 20    # Max articles fetched per source per run
+lookback_hours: 48             # Skip articles older than this many hours
+nitter_instances:              # Fallback list for X/Twitter RSS proxy
+  - "https://nitter.net"
+  - "https://nitter.privacydev.net"
+  - "https://nitter.poast.org"
+
+# ── Processing Settings ───────────────────────────────────────────────────────
+relevance_threshold: 0.35      # Minimum cosine similarity to pass semantic filter
+keyword_boost: 0.15            # Score bonus applied when a keyword match is found
+
+# ── Paths ─────────────────────────────────────────────────────────────────────
+db_path: "data/intel.db"
+chromadb_path: "data/chromadb"
+outputs_path: "outputs"
+
+# ── Delivery (optional) ───────────────────────────────────────────────────────
+slack_webhook_url: ""          # Optional Slack webhook for push delivery
+telegram_bot_token: ""         # Optional — separate bot token for delivery (not collection)
+telegram_chat_id: ""           # Your personal Telegram chat ID for delivery

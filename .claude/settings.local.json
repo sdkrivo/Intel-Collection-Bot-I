@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -c \"import feedparser; f = feedparser.parse\\('https://feeds.reuters.com/reuters/worldNews'\\); print\\('entries:', len\\(f.entries\\)\\); print\\('bozo:', f.bozo\\); print\\('status:', getattr\\(f, 'status', 'n/a'\\)\\)\")"
+    ]
+  }
+}

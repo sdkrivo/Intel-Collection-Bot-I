@@ -1,0 +1,48 @@
+# INTEL — Python dependencies
+# Install via: pip install -r requirements.txt
+# Or via bootstrap.bat / bootstrap.sh
+
+# CLI
+typer>=0.12
+rich>=13.0
+
+# Config
+pyyaml>=6.0
+
+# HTTP
+httpx>=0.27
+
+# RSS/Atom
+feedparser>=6.0
+
+# Scraping
+beautifulsoup4>=4.12
+lxml>=5.0
+
+# Database ORM
+peewee>=3.17
+
+# Local embeddings (downloads all-MiniLM-L6-v2 on first use)
+sentence-transformers>=3.0
+
+# Named entity recognition (model: python -m spacy download en_core_web_sm)
+spacy>=3.7
+
+# Local vector store
+chromadb>=0.5
+
+# Telegram collection
+telethon>=1.36
+
+# PDF text extraction
+pymupdf>=1.24
+
+# LLM API
+anthropic>=0.40
+
+# Markdown utilities
+markdown>=3.6
+
+# Testing
+pytest>=8.0
+pytest-mock>=3.12
