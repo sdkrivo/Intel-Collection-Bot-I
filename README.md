@@ -1,5 +1,6 @@
 # INTEL — Geopolitical Intelligence Apparatus
 
+Experimental project and feasibility study for what is hypothetically possible using AI. A precursor to future projects. 
 A locally-run, manually-invoked tool that aggregates news and signals from multiple sources, filters them by personal relevance, and produces concise intelligence summaries using Claude.
 
 Run it when you want a brief. It produces no background processes, no scheduled tasks, and no cloud infrastructure.
