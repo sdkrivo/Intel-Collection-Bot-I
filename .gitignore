@@ -1,12 +1,40 @@
+# ── Secrets & local config ────────────────────────────────────────────────────
 config.yaml
+.env
+.env.*
+
+# ── Claude Code local settings ────────────────────────────────────────────────
+.claude/
+
+# ── Python ────────────────────────────────────────────────────────────────────
 .venv/
 __pycache__/
+**/__pycache__/
 *.pyc
 *.pyo
+*.egg-info/
+dist/
+build/
+
+# ── Runtime data ──────────────────────────────────────────────────────────────
 data/
 outputs/
 wheels/
+
+# ── Telegram session files ────────────────────────────────────────────────────
 *.session
-*.egg-info/
-dist/
+*.session-journal
+
+# ── Test / tooling cache ──────────────────────────────────────────────────────
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# ── OS artefacts ─────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.bak

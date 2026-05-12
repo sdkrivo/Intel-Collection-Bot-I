@@ -95,6 +95,7 @@ def run(
         from intel.collect.twitter_nitter import NitterCollector
         from intel.collect.telegram import TelegramCollector
         from intel.collect.docs import DocCollector
+        from intel.collect.scraper import ScraperCollector
         from concurrent.futures import ThreadPoolExecutor, as_completed
 
         active_sources = list(Source.select().where(Source.active == True))  # noqa: E712
@@ -104,6 +105,7 @@ def run(
         collectors_and_args: list[tuple] = [
             (RSSCollector(config), [s for s in active_sources if s.type == "rss"]),
             (GovCollector(config), [s for s in active_sources if s.type == "gov"]),
+            (ScraperCollector(config), [s for s in active_sources if s.type == "scrape"]),
             (DocCollector(config), [s for s in active_sources if s.type == "doc"]),
             (GDELTCollector(config), active_wls_for_collect),
             (NitterCollector(config), [a for a in active_accounts if a.platform == "twitter"]),
@@ -163,6 +165,23 @@ def run(
         run_record.articles_filtered = len(filtered)
         run_record.save()
         typer.echo(f"  {len(filtered)} article(s) passed relevance filter.")
+
+        # ── NER ───────────────────────────────────────────────────────────
+        from intel.process.ner import run_ner_on_articles
+        try:
+            filtered_ids = [a["id"] for a in filtered if a.get("id")]
+            if filtered_ids:
+                filtered_db_arts = list(Article.select().where(Article.id << filtered_ids))
+                run_ner_on_articles(filtered_db_arts)
+                typer.echo(f"  NER complete on {len(filtered_db_arts)} article(s).")
+        except RuntimeError as exc:
+            typer.echo(f"  [Warning] NER skipped: {exc}")
+
+        # ── Rank ──────────────────────────────────────────────────────────
+        from intel.process.ranker import rank_articles
+        all_active_wls = list(WatchList.select().where(WatchList.active == True))  # noqa: E712
+        feedback_history = list(Feedback.select())
+        filtered = rank_articles(filtered, all_active_wls, feedback_history)
 
         # ── Determine watch lists for this run ─────────────────────────────
         active_wls = list(WatchList.select().where(WatchList.active == True))  # noqa: E712
