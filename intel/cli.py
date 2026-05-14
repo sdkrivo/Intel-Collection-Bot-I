@@ -219,8 +219,52 @@ def run(
                 run_record.errors = json.dumps(existing + [str(exc)])
                 run_record.save()
 
+        # ── ChromaDB indexing ─────────────────────────────────────────────
+        from intel.analyse.rag import index_articles
+        try:
+            n_indexed = index_articles(filtered, config)
+            if n_indexed:
+                typer.echo(f"  ChromaDB: {n_indexed} article(s) indexed.")
+        except Exception as exc:
+            typer.echo(f"  [Warning] ChromaDB indexing skipped: {exc}")
+
+        # ── Deep reports (--depth deep) ───────────────────────────────────
+        report_sections: dict[int, str] = {}
+        if depth == "deep":
+            from intel.analyse.report import generate_report
+            for section in bluf_sections:
+                wl_id = section.get("watch_list_id")
+                wl = next((w for w in active_wls if w.id == wl_id), None)
+                if wl is None:
+                    continue
+                wl_arts = section.get("articles", [])
+                typer.echo(f"Generating deep report for '{wl.name}'...")
+                try:
+                    report_text = generate_report(
+                        wl_arts, wl, config, budget=budget, run=run_record
+                    )
+                    report_sections[wl_id] = report_text
+                except RuntimeError as exc:
+                    typer.echo(f"  [Warning] Report skipped: {exc}")
+
+        # ── Trend analysis ────────────────────────────────────────────────
+        trend_text = ""
+        try:
+            from intel.analyse.trends import compute_entity_frequency, detect_anomalies, trend_summary
+            freq = compute_entity_frequency(days=7)
+            anomalies = detect_anomalies(freq)
+            trend_text = trend_summary(anomalies)
+        except Exception:
+            pass
+
         # ── Write output ──────────────────────────────────────────────────
-        output_path = write_report(run_record, bluf_sections, filtered)
+        output_path = write_report(
+            run_record,
+            bluf_sections,
+            filtered,
+            trend_text=trend_text,
+            report_sections=report_sections,
+        )
         run_record.output_path = output_path
         run_record.finished_at = datetime.utcnow()
         run_record.status = "done"
@@ -259,8 +303,15 @@ def query(
     question: str = typer.Argument(..., help="Question to answer from the article archive"),
 ) -> None:
     """Run a RAG query against stored articles and print a cited answer."""
-    _require_config()
-    typer.echo("not yet implemented")
+    config = _require_config()
+    _open_db(config)
+    from intel.analyse.rag import query_archive
+    try:
+        answer = query_archive(question, config)
+        typer.echo(answer)
+    except RuntimeError as exc:
+        typer.echo(f"[Error] {exc}")
+        raise typer.Exit(code=1)
 
 
 # ── Feedback command ──────────────────────────────────────────────────────────
@@ -271,8 +322,34 @@ def feedback(
     rating: int = typer.Argument(..., help="Rating from 1 (not useful) to 5 (very useful)"),
 ) -> None:
     """Record relevance feedback for an article to improve future ranking."""
-    _require_config()
-    typer.echo("not yet implemented")
+    config = _require_config()
+    _open_db(config)
+
+    if rating < 1 or rating > 5:
+        typer.echo("[Error] Rating must be between 1 and 5.")
+        raise typer.Exit(code=1)
+
+    try:
+        article = Article.get_by_id(article_id)
+    except Article.DoesNotExist:
+        typer.echo(f"[Error] Article {article_id} not found.")
+        raise typer.Exit(code=1)
+
+    wl_ids = json.loads(article.watch_list_ids or "[]")
+    watch_list = None
+    if wl_ids:
+        try:
+            watch_list = WatchList.get_by_id(wl_ids[0])
+        except WatchList.DoesNotExist:
+            pass
+
+    Feedback.create(
+        article=article,
+        rating=rating,
+        watch_list=watch_list,
+        created_at=datetime.utcnow(),
+    )
+    typer.echo(f"Feedback recorded: article {article_id} rated {rating}/5.")
 
 
 # ── Status command ────────────────────────────────────────────────────────────

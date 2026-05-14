@@ -6,7 +6,14 @@ from pathlib import Path
 from intel import config as cfg
 
 
-def write_report(run, bluf_sections: list[dict], articles: list[dict]) -> str:
+def write_report(
+    run,
+    bluf_sections: list[dict],
+    articles: list[dict],
+    *,
+    trend_text: str = "",
+    report_sections: dict | None = None,
+) -> str:
     outputs_str = cfg.get("outputs_path", "outputs")
     outputs_dir = Path(outputs_str)
     if not outputs_dir.is_absolute():
@@ -34,6 +41,9 @@ def write_report(run, bluf_sections: list[dict], articles: list[dict]) -> str:
         "",
     ]
 
+    if trend_text:
+        lines += [trend_text, "", "---", ""]
+
     # Group articles by watch list ID for the sources section
     wl_article_map: dict[int, list[dict]] = {}
     for art in articles:
@@ -53,8 +63,12 @@ def write_report(run, bluf_sections: list[dict], articles: list[dict]) -> str:
             "",
             bluf,
             "",
-            "### Sources",
         ]
+
+        if report_sections and wl_id in report_sections:
+            lines += [report_sections[wl_id], ""]
+
+        lines += ["### Sources"]
 
         for art in wl_article_map.get(wl_id, [])[:20]:
             title = art.get("title", "Untitled")

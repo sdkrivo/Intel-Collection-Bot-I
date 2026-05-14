@@ -399,9 +399,11 @@ def test_scraper_collector_extracts_articles(monkeypatch):
         'Iran Nuclear Deal Negotiations Reach Critical Turning Point</a></h2>'
         '</body></html>'
     )
+    # Use a dynamic recent date so the article stays within the 48h lookback window
+    _recent = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
     article_html = (
         '<html>'
-        '<head><meta property="article:published_time" content="2026-05-12T10:00:00Z"/>'
+        f'<head><meta property="article:published_time" content="{_recent}"/>'
         '<title>North Korea Missile Analysis</title></head>'
         '<body><article><p>Detailed analysis of the North Korean missile launch and '
         'its implications for regional security across the Korean peninsula.</p></article>'
