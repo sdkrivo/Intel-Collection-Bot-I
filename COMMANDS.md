@@ -32,7 +32,8 @@ Each run executes this pipeline in order:
 # Single watch list
 & .\.venv\Scripts\python.exe @("-m","intel.cli","run","--topic","Taiwan strait")
 ```
-
+#see watchlists 
+.\.venv\Scripts\python.exe -m intel.cli manage list-watchlists     
 ---
 
 ## `manage` — Manage sources, accounts, and watch lists

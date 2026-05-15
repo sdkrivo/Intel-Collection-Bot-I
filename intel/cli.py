@@ -96,7 +96,7 @@ def run(
         from intel.collect.telegram import TelegramCollector
         from intel.collect.docs import DocCollector
         from intel.collect.scraper import ScraperCollector
-        from concurrent.futures import ThreadPoolExecutor, as_completed
+        from concurrent.futures import ThreadPoolExecutor, wait as futures_wait, FIRST_COMPLETED
 
         active_sources = list(Source.select().where(Source.active == True))  # noqa: E712
         active_accounts = list(Account.select().where(Account.active == True))  # noqa: E712
@@ -117,16 +117,22 @@ def run(
         all_collector_instances: list = [c for c, _ in collectors_and_args]
         total_collected = 0
 
-        with ThreadPoolExecutor(max_workers=4) as ex:
-            futures = {ex.submit(c.run_all, args): c for c, args in collectors_and_args}
-            for future in as_completed(futures):
-                coll = futures[future]
-                try:
-                    count = future.result()
-                    total_collected += count
-                    typer.echo(f"  {type(coll).__name__}: {count} new article(s)")
-                except Exception as exc:
-                    typer.echo(f"  [Warning] {type(coll).__name__} failed: {exc}")
+        _COLLECTOR_TIMEOUT = 120  # seconds; prevents a hung collector from stalling the run
+        ex = ThreadPoolExecutor(max_workers=4)
+        futures = {ex.submit(c.run_all, args): c for c, args in collectors_and_args}
+        done, pending = futures_wait(futures, timeout=_COLLECTOR_TIMEOUT)
+        for future in done:
+            coll = futures[future]
+            try:
+                count = future.result()
+                total_collected += count
+                typer.echo(f"  {type(coll).__name__}: {count} new article(s)")
+            except Exception as exc:
+                typer.echo(f"  [Warning] {type(coll).__name__} failed: {exc}")
+        for future in pending:
+            coll = futures[future]
+            typer.echo(f"  [Warning] {type(coll).__name__} timed out after {_COLLECTOR_TIMEOUT}s")
+        ex.shutdown(wait=False)
 
         run_record.articles_collected = total_collected
         all_errors: list[dict] = []
@@ -357,7 +363,103 @@ def feedback(
 @app.command()
 def status() -> None:
     """Print system status: config, database, models, last run."""
-    typer.echo("not yet implemented")
+    from pathlib import Path
+    from intel import config as cfg
+
+    # ── Config ────────────────────────────────────────────────────────────
+    config: dict = {}
+    config_ok = False
+    try:
+        config = cfg.load_config()
+        config_ok = True
+        config_status = "FOUND"
+    except FileNotFoundError:
+        config_status = "MISSING"
+    except ValueError as exc:
+        first_line = str(exc).splitlines()[0]
+        config_status = f"INVALID — {first_line}"
+
+    api_key_status = "SET" if config.get("anthropic_api_key") else "MISSING"
+
+    # ── Database ──────────────────────────────────────────────────────────
+    db_status = "NOT INITIALISED"
+    n_sources = n_watchlists = n_accounts = 0
+    last_run_line = "no runs yet"
+    if config_ok:
+        try:
+            db_path = Path(config.get("db_path", "data/intel.db"))
+            if not db_path.is_absolute():
+                db_path = cfg.PROJECT_ROOT / db_path
+            if db_path.exists():
+                from intel.db import init_db, Article, Source, WatchList, Account, Run
+                init_db(str(db_path))
+                n_articles = Article.select().count()
+                n_sources = Source.select().where(Source.active == True).count()  # noqa: E712
+                n_watchlists = WatchList.select().where(WatchList.active == True).count()  # noqa: E712
+                n_accounts = Account.select().where(Account.active == True).count()  # noqa: E712
+                last_run = Run.select().order_by(Run.started_at.desc()).first()
+                last_run_str = (
+                    str(last_run.started_at)[:10]
+                    if last_run and last_run.started_at
+                    else "never"
+                )
+                db_status = f"FOUND ({n_articles:,} articles, last run: {last_run_str})"
+                if last_run:
+                    last_run_line = (
+                        f"{str(last_run.finished_at or last_run.started_at)[:16]} — "
+                        f"{last_run.articles_filtered} articles — "
+                        f"{(last_run.tokens_used or 0):,} tokens — "
+                        f"${last_run.estimated_cost_usd or 0.0:.4f}"
+                    )
+        except Exception as exc:
+            db_status = f"ERROR — {exc}"
+
+    # ── ChromaDB ──────────────────────────────────────────────────────────
+    chroma_status = "NOT INITIALISED"
+    if config_ok:
+        try:
+            chroma_path = Path(config.get("chromadb_path", "data/chromadb"))
+            if not chroma_path.is_absolute():
+                chroma_path = cfg.PROJECT_ROOT / chroma_path
+            chroma_status = "FOUND" if chroma_path.exists() else "NOT INITIALISED"
+        except Exception:
+            pass
+
+    # ── Telegram session ──────────────────────────────────────────────────
+    session_path = cfg.PROJECT_ROOT / "data" / "telegram.session"
+    telegram_status = "FOUND" if session_path.exists() else "NOT SET UP"
+
+    # ── spaCy model ───────────────────────────────────────────────────────
+    spacy_model = config.get("spacy_model", "en_core_web_sm") if config_ok else "en_core_web_sm"
+    try:
+        import spacy as _spacy
+        _spacy.load(spacy_model)
+        spacy_status = "INSTALLED"
+    except Exception:
+        spacy_status = f"MISSING (run: python -m spacy download {spacy_model})"
+
+    # ── Print table ───────────────────────────────────────────────────────
+    W = 22
+
+    def _row(label: str, value: str) -> str:
+        return f"  {(label + ':'):<{W}} {value}"
+
+    typer.echo("")
+    typer.echo("  INTEL — System Status")
+    typer.echo("  " + "─" * 54)
+    typer.echo(_row("Config file", config_status))
+    typer.echo(_row("Anthropic API key", api_key_status))
+    typer.echo(_row("Database", db_status))
+    typer.echo(_row("ChromaDB", chroma_status))
+    typer.echo(_row("Telegram session", telegram_status))
+    typer.echo(_row("spaCy model", spacy_status))
+    typer.echo("  " + "─" * 54)
+    typer.echo(_row("Sources (active)", str(n_sources)))
+    typer.echo(_row("Watch lists (active)", str(n_watchlists)))
+    typer.echo(_row("Accounts (active)", str(n_accounts)))
+    typer.echo("  " + "─" * 54)
+    typer.echo(_row("Last run", last_run_line))
+    typer.echo("")
 
 
 # ── Manage subcommands ────────────────────────────────────────────────────────

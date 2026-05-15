@@ -1,11 +1,14 @@
 """GDELT DOC 2.0 API collector. No API key required."""
 from __future__ import annotations
 import json
+import time
 from datetime import datetime
 
 import httpx
 
 GDELT_API = "https://api.gdeltproject.org/api/v2/doc/doc"
+_GDELT_DELAY = 5  # seconds between queries; free API rate-limits aggressively
+_GDELT_RETRY_DELAYS = (10, 20)  # backoff on 429
 
 
 class GDELTCollector:
@@ -26,25 +29,35 @@ class GDELTCollector:
         query = " OR ".join(kw_list[:5])
         lookback_hours = self.config.get("lookback_hours", 48)
         max_items = self.config.get("max_articles_per_source", 20)
-        timeout = self.config.get("http_timeout", 20)
+        timeout = self.config.get("gdelt_timeout", 10)
 
-        try:
-            resp = httpx.get(
-                GDELT_API,
-                params={
-                    "query": query,
-                    "mode": "artlist",
-                    "maxrecords": str(max_items),
-                    "format": "json",
-                    "timespan": f"{int(lookback_hours)}H",
-                },
-                timeout=timeout,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-        except Exception as exc:
-            self.errors.append({"source": f"GDELT:{watch_list.name}", "error": str(exc)})
-            return []
+        params = {
+            "query": query,
+            "mode": "artlist",
+            "maxrecords": str(max_items),
+            "format": "json",
+            "timespan": f"{int(lookback_hours)}H",
+        }
+        data: dict = {}
+        for attempt, retry_delay in enumerate([0] + list(_GDELT_RETRY_DELAYS)):
+            if retry_delay:
+                time.sleep(retry_delay)
+            try:
+                resp = httpx.get(GDELT_API, params=params, timeout=httpx.Timeout(timeout, connect=5.0))
+                if resp.status_code == 429 and attempt < len(_GDELT_RETRY_DELAYS):
+                    continue  # only retry on rate-limit
+                if resp.status_code == 429:
+                    self.errors.append({"source": f"GDELT:{watch_list.name}", "error": "429 Too Many Requests"})
+                    return []
+                resp.raise_for_status()
+                text = resp.text.strip()
+                if not text:
+                    return []
+                data = resp.json()
+                break
+            except Exception as exc:
+                self.errors.append({"source": f"GDELT:{watch_list.name}", "error": str(exc)})
+                return []
 
         articles = data.get("articles") or []
         results: list[dict] = []
@@ -80,7 +93,9 @@ class GDELTCollector:
             pass
 
         all_raw: list[dict] = []
-        for wl in watch_lists:
+        for i, wl in enumerate(watch_lists):
+            if i > 0:
+                time.sleep(_GDELT_DELAY)
             try:
                 all_raw.extend(self.collect(wl))
             except Exception as exc:

@@ -49,28 +49,30 @@ def semantic_score(
 
 
 def keyword_score(article: dict, watch_lists: list) -> tuple[float, list[int]]:
-    """Return (score 0-1, matched_watch_list_ids). Case-insensitive partial match."""
+    """Return (best_match_ratio 0-1, matched_watch_list_ids). Case-insensitive partial match.
+
+    Score is the best per-watch-list hit ratio (matched_kw / wl_kw_count) across all
+    watch lists, so adding more watch lists never dilutes relevance for existing topics.
+    """
     text = (article.get("title", "") + " " + article.get("content", "")).lower()
 
-    total_keywords = 0
-    matched = 0
+    best_score = 0.0
     matched_ids: list[int] = []
 
     for wl in watch_lists:
         if not getattr(wl, "active", True):
             continue
         keywords: list[str] = json.loads(wl.keywords) if wl.keywords else []
-        wl_matched = False
-        for kw in keywords:
-            total_keywords += 1
-            if kw.lower() in text:
-                matched += 1
-                wl_matched = True
+        if not keywords:
+            continue
+        wl_matched = sum(1 for kw in keywords if kw.lower() in text)
         if wl_matched:
             matched_ids.append(wl.id)
+            ratio = wl_matched / len(keywords)
+            if ratio > best_score:
+                best_score = ratio
 
-    score = matched / total_keywords if total_keywords > 0 else 0.0
-    return score, matched_ids
+    return best_score, matched_ids
 
 
 def _wl_cache_key(wl) -> str:
